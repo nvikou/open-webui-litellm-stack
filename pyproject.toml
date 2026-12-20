@@ -1,0 +1,126 @@
+[project]
+name = "aethergate"
+version = "1.1.0"
+description = "AetherGate Open WebUI + LiteLLM stack"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+
+# Runtime deps stay in requirements.txt so Docker can
+# ``pip install -r requirements.txt`` without building a package.
+# Dev/test/lint tools live here so production images stay lean.
+
+[project.optional-dependencies]
+dev = [
+    "pytest==8.3.3",
+    "pytest-asyncio==0.24.0",
+    "pytest-cov==6.0.0",
+    "httpx==0.27.2",
+    "ruff==0.8.6",
+    "mypy==1.13.0",
+    "pip-audit==2.7.3",
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "requests>=2.32.0",
+]
+
+# ---------------------------------------------------------------------------
+# pytest
+# ---------------------------------------------------------------------------
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["admin/backend", "."]
+testpaths = ["admin/backend/tests", "tests"]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+]
+markers = [
+    "e2e: Docker stack checks; skipped when Docker is unavailable",
+]
+# Coverage is reported from the first test commit; the 60%
+# fail-under gate lands only after the suite can clear it.
+addopts = [
+    "--cov=main",
+    "--cov-report=term-missing",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["main"]
+omit = [
+    "admin/backend/tests/*",
+    "tests/*",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+]
+
+# ---------------------------------------------------------------------------
+# Ruff — lint + format (line length matches project PEP 8)
+# ---------------------------------------------------------------------------
+[tool.ruff]
+target-version = "py311"
+line-length = 79
+src = ["admin/backend", "scripts", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",     # pycodestyle errors
+    "F",     # pyflakes
+    "I",     # isort
+    "N",     # pep8-naming
+    "UP",    # pyupgrade
+    "B",     # bugbear
+    "S",     # bandit (security)
+    "ASYNC", # async anti-patterns
+    "T20",   # no print() — use logging
+]
+ignore = [
+    # FastAPI / Pydantic often use `id` / `type` field names.
+    "N815",
+    # FastAPI Depends()/Query()/Header() in defaults is idiomatic.
+    "B008",
+    # Domain exception names are intentional.
+    "N818",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Asserts and test secrets are intentional in the suite.
+"admin/backend/tests/**" = [
+    "S101", "S105", "S106", "S107", "S310",
+]
+"tests/**" = ["S101", "S105", "S106", "S107", "T20"]
+# CLI tools print operator-facing status; subprocess talks to Docker.
+"scripts/**" = ["T20", "S310", "S404", "S603", "S607"]
+# Admin shells out to psql/pg_dumpall; probe URLs are allowlisted.
+"admin/backend/main.py" = ["S310", "S404", "S603", "S607"]
+# E2E talks to local Docker endpoints only.
+"tests/e2e/**" = ["S101", "S310", "S404", "S603", "S607"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["main"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+
+# ---------------------------------------------------------------------------
+# Mypy — strict on admin backend and operator scripts
+# ---------------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["admin/backend", "scripts"]
+warn_unreachable = true
+warn_unused_ignores = true
+show_error_codes = true
+pretty = true
+exclude = ["(?x)(^admin/backend/tests/)"]
