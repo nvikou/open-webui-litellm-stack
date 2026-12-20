@@ -37,9 +37,24 @@ python scripts/e2e_test.py
 python scripts/setup_sso.py
 ```
 
+## Quality gates
+
+```powershell
+pip install -r requirements-dev.txt
+ruff check admin/backend scripts tests
+mypy
+pytest -m "not e2e" --cov=main --cov-report=term-missing --cov-fail-under=60
+pytest -m e2e
+```
+
+Unit tests need no Docker. The e2e marker skips automatically when
+Docker is unavailable. CI runs the same gates plus pip-audit, Trivy,
+and gitleaks.
+
 Production TLS: see `docs/GO_LIVE.md` and `docker-compose.prod.yml`.
 
 ## Docs
 
 - [Go-Live guide](docs/GO_LIVE.md)
 - [Branding](docs/BRANDING.md)
+- [Security](SECURITY.md)
