@@ -38,11 +38,10 @@ filterwarnings = [
 markers = [
     "e2e: Docker stack checks; skipped when Docker is unavailable",
 ]
-# Coverage is reported from the first test commit; the 60%
-# fail-under gate lands only after the suite can clear it.
 addopts = [
     "--cov=main",
     "--cov-report=term-missing",
+    "--cov-fail-under=60",
 ]
 
 [tool.coverage.run]
