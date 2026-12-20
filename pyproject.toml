@@ -38,11 +38,8 @@ filterwarnings = [
 markers = [
     "e2e: Docker stack checks; skipped when Docker is unavailable",
 ]
-addopts = [
-    "--cov=main",
-    "--cov-report=term-missing",
-    "--cov-fail-under=60",
-]
+# Coverage flags stay on the unit-test command so `pytest -m e2e`
+# is not failed by an unrelated coverage floor on admin/backend.
 
 [tool.coverage.run]
 branch = true
