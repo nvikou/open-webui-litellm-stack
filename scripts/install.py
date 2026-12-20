@@ -6,13 +6,13 @@ import subprocess
 import sys
 import venv
 from pathlib import Path
-
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 VENV = ROOT / ".venv"
 
 
-def _run(cmd: list[str], **kwargs) -> None:
+def _run(cmd: list[str], **kwargs: Any) -> None:
     print("+", " ".join(cmd))
     subprocess.run(cmd, cwd=ROOT, check=True, **kwargs)
 

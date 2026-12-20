@@ -15,16 +15,18 @@ import urllib.error
 import urllib.request
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+
+JsonDict = dict[str, Any]
 
 BACKUP_DIR = Path(os.environ.get("BACKUP_DIR", "/backups"))
 DATA_DIR = Path(os.environ.get("ADMIN_DATA_DIR", "/data"))
@@ -113,7 +115,7 @@ PROBE_ALLOW_HOSTS = _probe_allow_hosts()
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Refuse redirects so probes cannot be bounced off-allowlist."""
 
-    def redirect_request(  # type: ignore[override]
+    def redirect_request(
         self,
         req: urllib.request.Request,
         fp: Any,
@@ -165,7 +167,7 @@ def _audit(
     only + fsync keeps a usable trail under concurrent writers.
     """
     event = {
-        "ts": datetime.now(timezone.utc).isoformat(),
+        "ts": datetime.now(UTC).isoformat(),
         "actor": actor,
         "action": action,
         "ok": ok,
@@ -205,7 +207,7 @@ def _validate_probe_url(url: str) -> str | None:
     return None
 
 
-def _probe(url: str, timeout: float = PROBE_TIMEOUT) -> dict:
+def _probe(url: str, timeout: float = PROBE_TIMEOUT) -> JsonDict:
     """GET a health URL with SSRF guards (scheme/host/timeout/redirects)."""
     blocked = _validate_probe_url(url)
     if blocked is not None:
@@ -339,7 +341,7 @@ def _require_auth(
     return credentials.username
 
 
-def _db_overview() -> dict:
+def _db_overview() -> JsonDict:
     user = os.environ.get("POSTGRES_USER", "aethergate")
     password = os.environ.get("POSTGRES_PASSWORD", "")
     host = os.environ.get("POSTGRES_HOST", "postgres")
@@ -404,9 +406,9 @@ def _db_overview() -> dict:
     }
 
 
-def _run_backup() -> dict:
+def _run_backup() -> JsonDict:
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     out = BACKUP_DIR / f"aethergate_{stamp}.sql"
     user = os.environ.get("POSTGRES_USER", "aethergate")
     password = os.environ.get("POSTGRES_PASSWORD", "")
@@ -431,7 +433,7 @@ def _run_backup() -> dict:
     return {"ok": True, "file": out.name, "path": str(out)}
 
 
-def _list_backups() -> list[dict]:
+def _list_backups() -> list[JsonDict]:
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     items = []
     for path in sorted(BACKUP_DIR.glob("aethergate_*.sql"), reverse=True):
@@ -440,7 +442,7 @@ def _list_backups() -> list[dict]:
                 "file": path.name,
                 "size_bytes": path.stat().st_size,
                 "mtime": datetime.fromtimestamp(
-                    path.stat().st_mtime, tz=timezone.utc
+                    path.stat().st_mtime, tz=UTC
                 ).isoformat(),
             }
         )
@@ -469,7 +471,7 @@ def _resolve_dump(filename: str) -> tuple[Path | None, str | None]:
     return dump, None
 
 
-def _validate_dump(dump: Path) -> dict:
+def _validate_dump(dump: Path) -> JsonDict:
     """Validate a pg_dumpall SQL file without applying it."""
     size = dump.stat().st_size
     if size == 0:
@@ -490,11 +492,15 @@ def _validate_dump(dump: Path) -> dict:
     }
 
 
-def _run_restore(filename: str, *, dry_run: bool = True) -> dict:
+def _run_restore(filename: str, *, dry_run: bool = True) -> JsonDict:
     """Validate or apply a dump; fail closed without a safety backup."""
     dump, err = _resolve_dump(filename)
-    if err is not None:
-        return {"ok": False, "error": err, "dry_run": dry_run}
+    if dump is None or err is not None:
+        return {
+            "ok": False,
+            "error": err or "invalid backup name",
+            "dry_run": dry_run,
+        }
 
     validation = _validate_dump(dump)
     if not validation.get("ok"):
@@ -541,19 +547,22 @@ def _run_restore(filename: str, *, dry_run: bool = True) -> dict:
     }
 
 
-def _load_alerts() -> list[dict]:
+def _load_alerts() -> list[JsonDict]:
     """Read alerts.json; treat missing/corrupt as empty."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     if not ALERTS_FILE.exists():
         return []
     try:
-        return json.loads(ALERTS_FILE.read_text(encoding="utf-8"))
+        loaded = json.loads(ALERTS_FILE.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         logger.exception("failed to read alerts file")
         return []
+    if not isinstance(loaded, list):
+        return []
+    return [item for item in loaded if isinstance(item, dict)]
 
 
-def _save_alerts(alerts: list[dict]) -> None:
+def _save_alerts(alerts: list[JsonDict]) -> None:
     """Atomically replace alerts.json (temp file + os.replace).
 
     Callers must hold ``_lock``. Alerts stay on the local filesystem
@@ -601,7 +610,7 @@ def _webhook_metrics() -> dict[str, int]:
         }
 
 
-def _post_webhook(payload: dict) -> bool:
+def _post_webhook(payload: JsonDict) -> bool:
     """POST alert payload with retries; never raise to callers.
 
     Logs status + truncated body on failure, applies exponential
@@ -664,7 +673,7 @@ def _post_webhook(payload: dict) -> bool:
     return False
 
 
-def _collect_status() -> dict:
+def _collect_status() -> JsonDict:
     services = []
     for key, label, url in CHECKS:
         services.append({"id": key, "label": label, "url": url, **_probe(url)})
@@ -698,11 +707,11 @@ def _collect_status() -> dict:
             "docs": "/api/docs",
         },
         "database": db,
-        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "checked_at": datetime.now(UTC).isoformat(),
     }
 
 
-def _record_alert(alert: dict) -> None:
+def _record_alert(alert: JsonDict) -> None:
     """Append one alert under the shared alerts lock."""
     with _lock:
         alerts = _load_alerts()
@@ -719,7 +728,7 @@ def _emit_transition(
 ) -> None:
     """Persist and fan-out a down/up transition alert."""
     alert = {
-        "ts": datetime.now(timezone.utc).isoformat(),
+        "ts": datetime.now(UTC).isoformat(),
         "service": sid,
         "label": label,
         "detail": detail if not ok else "recovered",
@@ -729,14 +738,44 @@ def _emit_transition(
     _post_webhook({"product": "AetherGate", **alert})
 
 
+def _transition_kind(was: bool | None, ok: bool) -> str | None:
+    """Return ``down``, ``up``, or ``None`` when no alert should fire."""
+    if was is True and ok is False:
+        return "down"
+    if was is False and ok is True:
+        return "up"
+    return None
+
+
+def _note_status(
+    prev: dict[str, bool],
+    *,
+    sid: str,
+    label: str,
+    ok: bool,
+    detail: str | None,
+) -> None:
+    """Emit a transition alert when ``sid`` changes health, then record it."""
+    kind = _transition_kind(prev.get(sid), ok)
+    if kind is not None:
+        _emit_transition(
+            sid=sid,
+            label=label,
+            ok=ok,
+            detail=detail,
+        )
+    prev[sid] = ok
+
+
 def _backoff_delay(base: float, streak: int) -> float:
     """Exponential delay for a consecutive failure streak."""
     if streak <= 0:
         return base
-    return min(MONITOR_BACKOFF_MAX, base * (2 ** (streak - 1)))
+    delay = float(base * (2 ** (streak - 1)))
+    return min(MONITOR_BACKOFF_MAX, delay)
 
 
-def _probe_database() -> dict:
+def _probe_database() -> JsonDict:
     """Shape a database probe like HTTP service checks."""
     db = _db_overview()
     return {
@@ -782,23 +821,14 @@ async def _monitor_loop(stop: asyncio.Event) -> None:
                 }
 
             ok = bool(result["ok"])
-            was = prev.get(sid)
-            if was is True and ok is False:
-                await asyncio.to_thread(
-                    _emit_transition,
-                    sid=sid,
-                    label=label,
-                    ok=False,
-                    detail=result.get("detail"),
-                )
-            elif was is False and ok is True:
-                await asyncio.to_thread(
-                    _emit_transition,
-                    sid=sid,
-                    label=label,
-                    ok=True,
-                    detail=None,
-                )
+            await asyncio.to_thread(
+                _note_status,
+                prev,
+                sid=sid,
+                label=label,
+                ok=ok,
+                detail=result.get("detail"),
+            )
 
             if ok:
                 streaks[sid] = 0
@@ -817,7 +847,7 @@ async def _monitor_loop(stop: asyncio.Event) -> None:
         try:
             await asyncio.wait_for(stop.wait(), timeout=sleep_for)
             break
-        except asyncio.TimeoutError:
+        except TimeoutError:
             continue
 
 
@@ -842,7 +872,7 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
                 timeout=max(5.0, float(POLL_SECONDS) + 1.0),
             )
             logger.info("monitor task stopped")
-        except asyncio.TimeoutError:
+        except TimeoutError:
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
@@ -859,7 +889,7 @@ app = FastAPI(
 
 
 @app.get("/api/health")
-def api_health() -> dict:
+def api_health() -> JsonDict:
     return {
         "ok": True,
         "service": "aethergate-admin",
@@ -868,22 +898,22 @@ def api_health() -> dict:
 
 
 @app.get("/api/status")
-def api_status(_: str = Depends(_require_auth)) -> dict:
+def api_status(_: str = Depends(_require_auth)) -> JsonDict:
     return _collect_status()
 
 
 @app.get("/api/db")
-def api_db(_: str = Depends(_require_auth)) -> dict:
+def api_db(_: str = Depends(_require_auth)) -> JsonDict:
     return _db_overview()
 
 
 @app.get("/api/backups")
-def api_backups(_: str = Depends(_require_auth)) -> dict:
+def api_backups(_: str = Depends(_require_auth)) -> JsonDict:
     return {"ok": True, "items": _list_backups()}
 
 
 @app.post("/api/backup")
-def api_backup(actor: str = Depends(_require_auth)) -> dict:
+def api_backup(actor: str = Depends(_require_auth)) -> JsonDict:
     result = _run_backup()
     _audit(
         actor=actor,
@@ -901,7 +931,7 @@ def api_backup(actor: str = Depends(_require_auth)) -> dict:
 def api_restore(
     body: RestoreBody,
     actor: str = Depends(_require_auth),
-) -> dict:
+) -> JsonDict:
     safe_name = Path(body.file).name
     if not body.dry_run and not _confirm_matches(
         body.confirm, safe_name
@@ -937,7 +967,7 @@ def api_restore(
 
 
 @app.get("/api/alerts")
-def api_alerts(_: str = Depends(_require_auth)) -> dict:
+def api_alerts(_: str = Depends(_require_auth)) -> JsonDict:
     with _lock:
         return {"ok": True, "items": list(reversed(_load_alerts()))}
 

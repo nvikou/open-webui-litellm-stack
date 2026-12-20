@@ -6,7 +6,6 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -24,7 +23,11 @@ def _load_env() -> dict[str, str]:
     return data
 
 
-def _http_ok(url: str, headers: dict[str, str] | None = None, timeout: int = 8) -> tuple[bool, str]:
+def _http_ok(
+    url: str,
+    headers: dict[str, str] | None = None,
+    timeout: int = 8,
+) -> tuple[bool, str]:
     req = urllib.request.Request(url, headers=headers or {})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:

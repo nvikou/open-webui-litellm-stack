@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKUP_DIR = ROOT / "backups"
@@ -14,7 +13,7 @@ BACKUP_DIR = ROOT / "backups"
 
 def main() -> int:
     BACKUP_DIR.mkdir(exist_ok=True)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     out = BACKUP_DIR / f"aethergate_{stamp}.sql"
     cmd = [
         "docker",

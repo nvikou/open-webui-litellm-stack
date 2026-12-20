@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import json
-import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
-
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,9 +25,12 @@ def _load_env() -> dict[str, str]:
     return data
 
 
-def _get_json(url: str) -> dict:
+def _get_json(url: str) -> dict[str, Any]:
     with urllib.request.urlopen(url, timeout=15) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+        loaded = json.loads(resp.read().decode("utf-8"))
+    if not isinstance(loaded, dict):
+        raise ValueError("OIDC discovery document is not an object")
+    return loaded
 
 
 def main() -> int:

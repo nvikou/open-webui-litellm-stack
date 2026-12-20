@@ -6,7 +6,6 @@ import secrets
 import string
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 ENV_PATH = ROOT / ".env"
 EXAMPLE_PATH = ROOT / ".env.example"
@@ -102,10 +101,16 @@ def main() -> None:
     generated = {
         **FIXED,
         "POSTGRES_PASSWORD": current.get("POSTGRES_PASSWORD") or _password(28),
-        "LITELLM_MASTER_KEY": current.get("LITELLM_MASTER_KEY") or _master_key(),
-        "LITELLM_UI_PASSWORD": current.get("LITELLM_UI_PASSWORD") or _password(20),
+        "LITELLM_MASTER_KEY": (
+            current.get("LITELLM_MASTER_KEY") or _master_key()
+        ),
+        "LITELLM_UI_PASSWORD": (
+            current.get("LITELLM_UI_PASSWORD") or _password(20)
+        ),
         "WEBUI_SECRET_KEY": current.get("WEBUI_SECRET_KEY") or _token(32),
-        "AUTHENTIK_SECRET_KEY": current.get("AUTHENTIK_SECRET_KEY") or _token(40),
+        "AUTHENTIK_SECRET_KEY": (
+            current.get("AUTHENTIK_SECRET_KEY") or _token(40)
+        ),
         "AUTHENTIK_BOOTSTRAP_PASSWORD": (
             current.get("AUTHENTIK_BOOTSTRAP_PASSWORD") or _password(20)
         ),
