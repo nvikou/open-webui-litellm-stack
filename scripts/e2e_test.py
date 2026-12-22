@@ -11,13 +11,15 @@ def main() -> int:
     """Run marked e2e tests; skip automatically without Docker."""
     import pytest
 
-    return pytest.main(
-        [
-            "-m",
-            "e2e",
-            str(ROOT / "tests" / "e2e"),
-            "-q",
-        ]
+    return int(
+        pytest.main(
+            [
+                "-m",
+                "e2e",
+                str(ROOT / "tests" / "e2e"),
+                "-q",
+            ]
+        )
     )
 
 

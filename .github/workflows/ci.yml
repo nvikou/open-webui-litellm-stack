@@ -36,7 +36,7 @@ jobs:
           python-version: "3.12"
       - name: Install typed deps
         run: |
-          pip install -r admin/backend/requirements.txt
+          pip install -r requirements-dev.txt
           pip install mypy==1.13.0
       - name: Mypy
         run: mypy
