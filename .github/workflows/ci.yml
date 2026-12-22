@@ -111,15 +111,25 @@ jobs:
             authentik-server authentik-worker admin caddy
       - name: Wait for core endpoints
         run: |
-          for i in $(seq 1 40); do
-            curl -fsS http://127.0.0.1:9100/api/health && break
-            sleep 5
-          done
-          curl -fsS http://127.0.0.1:9100/api/health
-          curl -fsS http://127.0.0.1:4000/health/liveliness
-          curl -fsS http://127.0.0.1:3000/
-          curl -fsS http://127.0.0.1/
-          curl -fsS http://127.0.0.1:9000/-/health/live/
+          wait_http() {
+            url="$1"
+            for i in $(seq 1 40); do
+              if curl -fsS "$url" >/dev/null; then
+                echo "ready $url"
+                return 0
+              fi
+              sleep 5
+            done
+            echo "timeout waiting for $url"
+            docker compose ps
+            docker compose logs --tail 80
+            return 1
+          }
+          wait_http http://127.0.0.1:9100/api/health
+          wait_http http://127.0.0.1:4000/health/liveliness
+          wait_http http://127.0.0.1:3000/
+          wait_http http://127.0.0.1/
+          wait_http http://127.0.0.1:9000/-/health/live/
       - name: Pytest e2e
         run: .venv/bin/pytest -m e2e
       - name: Teardown
