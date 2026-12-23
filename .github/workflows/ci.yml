@@ -104,6 +104,23 @@ jobs:
           .venv/bin/pip install -r requirements-dev.txt
           cp .env.example .env
           .venv/bin/python scripts/generate_secrets.py
+      - name: Verify Authentik image architecture
+        run: |
+          host="$(uname -m)"
+          case "$host" in
+            x86_64) want=amd64 ;;
+            aarch64|arm64) want=arm64 ;;
+            *) echo "unsupported host $host"; exit 1 ;;
+          esac
+          image="ghcr.io/goauthentik/server:2025.4.4"
+          docker pull "$image"
+          got="$(docker image inspect "$image" \
+            --format '{{.Architecture}}')"
+          echo "host=$host want=$want image=$got"
+          test "$got" = "$want"
+          docker run --rm \
+            --entrypoint /ak-root/.venv/bin/dumb-init \
+            "$image" --version
       - name: Build and start stack
         run: |
           docker compose up -d --build \
